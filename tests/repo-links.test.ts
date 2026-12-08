@@ -336,7 +336,7 @@ test("a link after ! stays a link, not an image", () => {
 
 test("code, links, references, HTML and URLs stay as written", () => {
   for (const text of [
-    "code `docs#1`, ``a `docs#2` b``, [docs#3](https://x), ![docs#4](https://x.png), https://github.com/a/b#5 and <https://x/y#6>",
+    "code `see docs#1`, ``a `docs#2` b``, [docs#3](https://x), ![docs#4](https://x.png), https://github.com/a/b#5 and <https://x/y#6>",
     "[docs#1][guide]\n\n[guide]: /manual",
     "[guide]: api#1",
     "[docs#1 [FAQ]](/guide)",
@@ -351,6 +351,46 @@ test("code, links, references, HTML and URLs stay as written", () => {
   }
   expect(linkify("x <code>api#1</code> y api#2", ACME)).toBe(
     "x <code>api#1</code> y [api#2](https://github.com/acme/api/pull/2)",
+  );
+});
+
+test("a code span that holds only a reference links, in its code look", () => {
+  expect(linkify("PR `api#12` is open, and `` acme/web#3 ``.", ACME)).toBe(
+    "PR [`api#12`](https://github.com/acme/api/pull/12) is open, and [`` acme/web#3 ``](https://github.com/acme/web/pull/3).",
+  );
+  expect(linkify("**`tools#4`** in a list:\n\n- `tools#5`", ACME)).toBe(
+    "**[`tools#4`](https://github.com/acme/tools/pull/4)** in a list:\n\n- [`tools#5`](https://github.com/acme/tools/pull/5)",
+  );
+  expect(
+    linkify("`claude-plugins#85`", parseOwners("", "claude-plugins=publicala")),
+  ).toBe(
+    "[`claude-plugins#85`](https://github.com/publicala/claude-plugins/pull/85)",
+  );
+});
+
+test("a code span with other text, a bare #N or a prose word stays as written", () => {
+  for (const text of [
+    "`api#1 api#2`",
+    "`see api#1`",
+    "`#12`",
+    "`PR#5`",
+    "`C#10`",
+    "`api#1.5`",
+    "[`api#1`](https://x)",
+    "<code>`api#1`</code>",
+    "`https://x/api#1`",
+  ]) {
+    expect(linkify(text, ACME)).toBe(text);
+  }
+  expect(linkify("`#12`", ACME, { owner: "acme", repo: "app" })).toBe("`#12`");
+});
+
+test("a code span reference after ! stays a link, not an image", () => {
+  expect(linkify("!`api#1`", ACME)).toBe(
+    "\\![`api#1`](https://github.com/acme/api/pull/1)",
+  );
+  expect(linkify("\\!`api#1`", ACME)).toBe(
+    "\\![`api#1`](https://github.com/acme/api/pull/1)",
   );
 });
 
