@@ -1,4 +1,4 @@
-import type { Nodes, Text } from "mdast";
+import type { InlineCode, Nodes, Text } from "mdast";
 
 import { parseMarkdown } from "./vendor/markdown.js";
 
@@ -128,7 +128,8 @@ const REPO_PATH =
 
 /**
  * Nodes whose text stays as written: code, HTML, existing links and images,
- * reference definitions, and references to them.
+ * reference definitions, and references to them. A code span that holds one
+ * `repo#N` and nothing else is the exception: see `codeSpanEdit`.
  */
 const KEPT_NODES = new Set<Nodes["type"]>([
   "code",
@@ -289,6 +290,10 @@ function collect(
   edits: Edit[],
   lead: Lead = { text: "" },
 ): void {
+  if (node.type === "inlineCode") {
+    const edit = codeSpanEdit(node, markdown, context);
+    if (edit !== null) edits.push(edit);
+  }
   if (KEPT_NODES.has(node.type)) {
     lead.text = (lead.text + visibleText(node)).slice(-LEAD_SIZE);
     return;
@@ -369,53 +374,104 @@ function editsIn(
       (match.index < LEAD_SIZE ? lead.text : "") +
       markdown.slice(Math.max(start, at - LEAD_SIZE), at)
     ).slice(-LEAD_SIZE);
-    const link = linkFor(match[0], match.groups ?? {}, before, context);
-    if (link === null) continue;
+    const url = urlOf(match.groups ?? {}, before, context);
+    if (url === null) continue;
 
-    // `!` before `[` would make the link an image, so it is escaped,
-    // unless an odd run of backslashes already escapes it.
-    const isBang =
-      at > start &&
-      markdown[at - 1] === "!" &&
-      (/\\*$/u.exec(markdown.slice(start, at - 1))?.[0].length ?? 0) % 2 === 0;
-    edits.push({
-      start: isBang ? at - 1 : at,
-      end: at + match[0].length,
-      text: isBang ? `\\!${link}` : link,
-    });
+    edits.push(linkEdit(markdown, start, at, match[0], url));
   }
 
   return edits;
 }
 
-/** The markdown link for one match, or null to leave it as written. */
-function linkFor(
-  match: string,
+/**
+ * The edit for a code span that holds one `repo#N` or `owner/repo#N` and
+ * nothing else (`` `api#12` ``): the span becomes the label of a link, so it
+ * keeps its code look. A bare `#N` in code stays as written, since `#333` in
+ * code is more often a color than a pull request, and so does a span with
+ * any other text in it.
+ */
+function codeSpanEdit(
+  node: InlineCode,
+  markdown: string,
+  context: Context,
+): Edit | null {
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  if (start === undefined || end === undefined) return null;
+
+  const matches = [...node.value.matchAll(REFERENCE)];
+  const [match] = matches;
+  const groups = match?.groups ?? {};
+  if (
+    matches.length !== 1 ||
+    match?.[0] !== node.value ||
+    groups["bare"] !== undefined
+  ) {
+    return null;
+  }
+
+  const url = urlOf(groups, "", context);
+  if (url === null) return null;
+
+  // The `!` that could make it an image is in the text before the span.
+  return linkEdit(markdown, 0, start, markdown.slice(start, end), url);
+}
+
+/**
+ * The edit that makes `label`, at `at` in the source, a link to `url`. A `!`
+ * right before it would make the link an image, so it is escaped, unless an
+ * odd run of backslashes already escapes it; `from` is where the text the
+ * `!` belongs to starts.
+ */
+function linkEdit(
+  markdown: string,
+  from: number,
+  at: number,
+  label: string,
+  url: string,
+): Edit {
+  let backslashes = 0;
+  while (
+    at - 2 - backslashes >= from &&
+    markdown[at - 2 - backslashes] === "\\"
+  ) {
+    backslashes++;
+  }
+  const isBang = at > from && markdown[at - 1] === "!" && backslashes % 2 === 0;
+  const link = `[${label}](${url})`;
+
+  return {
+    start: isBang ? at - 1 : at,
+    end: at + label.length,
+    text: isBang ? `\\!${link}` : link,
+  };
+}
+
+/** The URL for one match, or null to leave it as written. */
+function urlOf(
   { owner, repo, number, bare }: Record<string, string | undefined>,
   before: string,
   { defaultOwner, owners, here }: Context,
 ): string | null {
   if (bare !== undefined) {
     if (here === null || PROSE_BEFORE_BARE.test(before)) return null;
-    return `[${match}](${urlFor(here.owner, here.repo, bare)})`;
+    return urlFor(here.owner, here.repo, bare);
   }
   if (repo === undefined || number === undefined) return null;
   // GitHub allows a leading `-`, but in prose `-api#1` is a dash and a word.
   if (owner === undefined && repo.startsWith("-")) return null;
 
-  if (owner !== undefined) {
-    return `[${match}](${urlFor(owner, repo, number)})`;
-  }
+  if (owner !== undefined) return urlFor(owner, repo, number);
 
   const listed = owners.get(repo.toLowerCase());
   if (listed !== undefined) {
-    return `[${match}](${urlFor(listed.owner, listed.repo ?? repo, number)})`;
+    return urlFor(listed.owner, listed.repo ?? repo, number);
   }
 
   const guessed = guess(repo, defaultOwner);
   if (guessed === null) return null;
 
-  return `[${match}](${urlFor(guessed, repo, number)})`;
+  return urlFor(guessed, repo, number);
 }
 
 /**

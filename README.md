@@ -13,13 +13,13 @@ A [Claude Code](https://code.claude.com) mod that turns GitHub references in Cla
 - `owner/repo#N`: that owner's repo. Always, with no setup.
 - `repo#N`: the owner the `owners` option names for the repo, else the default owner. With neither, it stays text.
 
-A reference links inside emphasis, headings, lists, quotes and table cells. A `!` right before one is escaped, so the link does not turn into an image.
+A reference links inside emphasis, headings, lists, quotes and table cells. A code span that holds one `repo#N` or `owner/repo#N` and nothing else links too, in its code look: Claude often writes a reference as code. A `!` right before one is escaped, so the link does not turn into an image.
 
 ## What it leaves as text
 
 The mod parses each reply as CommonMark with GitHub's extensions, so it changes only the text a renderer draws as prose:
 
-- Code spans, fenced and indented code, HTML (and the content of `<code>`, `<pre>` and `<a>`), links, images, reference links and their definitions, and URLs of any scheme.
+- Code spans with other text in them, or with a bare `#N` (in code, `#333` is more often a color), fenced and indented code, HTML (and the content of `<code>`, `<pre>` and `<a>`), links, images, reference links and their definitions, and URLs of any scheme.
 - For a bare `repo#N` that falls back to the default owner: one-character names (`C#10`, `F#6`), names with no letter (`2024#1`) and prose words (`PR#5`, `step#2`, `issue#3`). `owner/repo#N` and a repo the `owners` option names skip these filters.
 - A token inside a word, a path or an address (`café#1`, `a/b/c#1`, `C:\src\api#1`, `api#1@example.org`), and a number with more after it (`repo#12abc`, `api#1.5`).
 
